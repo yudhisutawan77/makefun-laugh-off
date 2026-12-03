@@ -1,47 +1,83 @@
 #!/usr/bin/env python3
-"""The One-Line Laugh-Off — make.fun entry.
+"""The One-Line Laugh-Off — a one-line joke, delivered as an entry.
 
-Writes one funny line of text to the entry output file.
-The line is the whole entry: short enough to read in a breath,
-with a twist that lands on its own.
+Nothing here is clever on purpose: one constant holds the joke,
+a small chain of helpers decides where the file goes, and the
+script writes the line exactly as written. The humour is in the
+line itself, not in the plumbing.
 """
 
 import os
 import sys
+from pathlib import Path
 
-ENTRY_TEXT = "I asked AI to write my dating profile; now two chatbots are engaged and I'm still single."
+PUNCHLINE = "I asked AI to write my dating profile; now two chatbots are engaged and I'm still single."
+
+OUTPUT_NAME = "entry.txt"
+SYSTEM_OUTPUT = Path("/output")
 
 
-def resolve_output_path():
-    """Decide where the entry text goes.
+def _looks_like_directory(raw_text, path_obj):
+    """True when $ENTRY_OUT names a directory rather than a file."""
+    return raw_text.endswith(("/", os.sep)) or path_obj.is_dir()
 
-    ENTRY_OUT wins first: a file path, or a directory that will
-    hold entry.txt. Then MAKEFUN_OUTPUT_DIR, then /output/entry.txt,
-    and finally entry.txt in the current directory.
+
+def _entry_out_to_file(raw_text):
+    """Resolve $ENTRY_OUT to a file path, or None when it is empty."""
+    stripped = raw_text.strip()
+    if not stripped:
+        return None
+    as_path = Path(stripped)
+    if _looks_like_directory(stripped, as_path):
+        return as_path / OUTPUT_NAME
+    return as_path
+
+
+def _makefun_dir_to_file(raw_text):
+    """Resolve $MAKEFUN_OUTPUT_DIR to entry.txt inside it, or None."""
+    stripped = raw_text.strip()
+    if not stripped:
+        return None
+    return Path(stripped) / OUTPUT_NAME
+
+
+def _last_resort_file():
+    """Fall back to /output/entry.txt, else entry.txt in the cwd."""
+    if SYSTEM_OUTPUT.is_dir():
+        return SYSTEM_OUTPUT / OUTPUT_NAME
+    return Path.cwd() / OUTPUT_NAME
+
+
+def choose_output_file():
+    """Walk the candidate locations in priority order, first hit wins.
+
+    1. $ENTRY_OUT (file, or directory holding entry.txt)
+    2. $MAKEFUN_OUTPUT_DIR/entry.txt
+    3. /output/entry.txt, or ./entry.txt when /output is absent
     """
-    entry_out = os.environ.get("ENTRY_OUT", "").strip()
-    if entry_out:
-        if os.path.isdir(entry_out) or entry_out.endswith(("/", os.sep)):
-            return os.path.join(entry_out, "entry.txt")
-        return entry_out
+    from_entry_out = _entry_out_to_file(os.environ.get("ENTRY_OUT", ""))
+    if from_entry_out is not None:
+        return from_entry_out
 
-    output_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "").strip()
-    if output_dir:
-        return os.path.join(output_dir, "entry.txt")
+    from_makefun_dir = _makefun_dir_to_file(
+        os.environ.get("MAKEFUN_OUTPUT_DIR", "")
+    )
+    if from_makefun_dir is not None:
+        return from_makefun_dir
 
-    if os.path.isdir("/output"):
-        return os.path.join("/output", "entry.txt")
+    return _last_resort_file()
 
-    return os.path.join(os.getcwd(), "entry.txt")
+
+def write_entry(target_file):
+    """Write the punchline to target_file, making parent dirs first."""
+    parent_dir = target_file.parent
+    if parent_dir and str(parent_dir):
+        parent_dir.mkdir(parents=True, exist_ok=True)
+    target_file.write_text(PUNCHLINE, encoding="utf-8", newline="")
 
 
 def main():
-    path = resolve_output_path()
-    parent = os.path.dirname(path)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="") as handle:
-        handle.write(ENTRY_TEXT)
+    write_entry(choose_output_file())
     return 0
 
 
